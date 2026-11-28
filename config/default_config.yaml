@@ -1,0 +1,38 @@
+# Configuration for User and Entity Behaviour Analysis (UEBA) Research Framework
+# Aligned with the Carnegie Mellon University (CMU) SEI CERT Insider Threat Dataset (r4.2 / r5.2)
+
+dataset:
+  # Path to the root folder containing CERT CSV log files:
+  # logon.csv, device.csv, file.csv, email.csv, http.csv, and the LDAP/ subfolder
+  raw_data_dir: "data/raw/cert_r4.2"
+  processed_data_dir: "data/processed"
+  artifacts_dir: "artifacts"
+  
+  # The strict chronological train/test split boundary.
+  # For CERT r4.2, data spans from Jan 2010 through May 2011.
+  # Historical baseline training window: 2010-01-01 to 2010-11-30 (~11 months)
+  # Sequential online evaluation window: 2010-12-01 to 2011-05-31 (~6 months)
+  train_start_date: "2010-01-01"
+  split_date: "2010-12-01"
+  test_end_date: "2011-06-01"
+
+ingestion:
+  # Chunk size for streaming large raw CSVs (e.g., http.csv can exceed 10M rows)
+  # Using 100,000 rows per chunk balances RAM usage (~200MB per batch) and I/O efficiency
+  chunk_size: 100000
+  timestamp_format: "%m/%d/%Y %H:%M:%S"
+  log_sources:
+    - "logon"
+    - "device"
+    - "file"
+    - "email"
+    - "http"
+
+sessionization:
+  # Inactivity threshold (in minutes) separating discrete user work sessions
+  idle_timeout_minutes: 30
+
+logging:
+  level: "INFO"
+  format: "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+  date_format: "%Y-%m-%d %H:%M:%S"
