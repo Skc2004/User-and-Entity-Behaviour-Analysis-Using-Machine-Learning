@@ -119,3 +119,31 @@ class MultiModalRiskFusion:
 
         unified_risk = float(np.clip(unified_risk, 0.0, 1.0))
         return unified_risk, calibrated_dict
+
+    def fuse_batch(
+        self,
+        time_scores: np.ndarray,
+        count_scores: np.ndarray,
+        pattern_scores: np.ndarray,
+        method: str = "evt_probabilistic_or"
+    ) -> np.ndarray:
+        """
+        Batch calibration and fusion across arrays of scores.
+        """
+        c_time = self.calibrator_time.calibrate_array(time_scores) if self.is_fitted else np.clip(time_scores, 0.0, 1.0)
+        c_count = self.calibrator_count.calibrate_array(count_scores) if self.is_fitted else np.clip(count_scores, 0.0, 1.0)
+        c_pattern = self.calibrator_pattern.calibrate_array(pattern_scores) if self.is_fitted else np.clip(pattern_scores, 0.0, 1.0)
+
+        if method == "evt_probabilistic_or":
+            term_time = 1.0 - np.clip(self.w_time * c_time, 0.0, 1.0)
+            term_count = 1.0 - np.clip(self.w_count * c_count, 0.0, 1.0)
+            term_pattern = 1.0 - np.clip(self.w_pattern * c_pattern, 0.0, 1.0)
+            fused = 1.0 - (term_time * term_count * term_pattern)
+        elif method == "mean":
+            fused = (c_time + c_count + c_pattern) / 3.0
+        elif method == "max":
+            fused = np.maximum(np.maximum(c_time, c_count), c_pattern)
+        else:
+            raise ValueError(f"Unknown fusion method: '{method}'")
+
+        return np.clip(fused, 0.0, 1.0)

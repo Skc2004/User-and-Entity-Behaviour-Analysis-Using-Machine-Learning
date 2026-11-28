@@ -24,6 +24,7 @@ For any incoming score s:
 This maps all sub-detector scores to uniform tail-risk probabilities with rigorous statistical meaning.
 """
 
+import math
 from typing import Optional, Tuple
 import numpy as np
 import scipy.stats as stats
@@ -128,5 +129,31 @@ class EVTScoreCalibrator:
         return float(np.clip(calibrated_severity, 0.0, 1.0))
 
     def calibrate_array(self, scores: np.ndarray) -> np.ndarray:
-        """Vectorized calibration across an array of scores."""
-        return np.array([self.calibrate(s) for s in scores], dtype=np.float32)
+        """Vectorized high-performance calibration across an array of scores."""
+        if not self.is_fitted:
+            return np.clip(scores, 0.0, 1.0).astype(np.float32)
+
+        arr = np.asarray(scores, dtype=np.float64)
+        out = np.zeros_like(arr, dtype=np.float32)
+
+        # Mask for below-threshold
+        below_mask = arr <= self.threshold
+        denom = max(1e-6, self.threshold)
+        out[below_mask] = np.clip((arr[below_mask] / denom) * self.threshold_quantile, 0.0, self.threshold_quantile)
+
+        # Above-threshold
+        above_mask = ~below_mask
+        if np.any(above_mask):
+            y = arr[above_mask] - self.threshold
+            if abs(self.xi) < 1e-4:
+                p_tail = np.exp(-y / self.sigma)
+            elif self.xi > 0:
+                p_tail = np.power(1.0 + (self.xi * y) / self.sigma, -1.0 / self.xi)
+            else:
+                base = np.maximum(0.0, 1.0 + (self.xi * y) / self.sigma)
+                p_tail = np.power(base, -1.0 / self.xi)
+            
+            p_uncond = self.p_excess * p_tail
+            out[above_mask] = np.clip(1.0 - p_uncond, 0.0, 1.0)
+
+        return out

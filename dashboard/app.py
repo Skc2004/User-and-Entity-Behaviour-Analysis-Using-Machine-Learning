@@ -9,6 +9,8 @@ Enables threat analysts to:
 """
 
 from datetime import date, datetime
+from pathlib import Path
+from typing import Tuple
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -56,7 +58,7 @@ st.markdown("""
 def load_demonstration_alerts() -> pd.DataFrame:
     """
     Generates representative enterprise user-day alert records matching CERT r4.2 scenarios
-    for real-time dashboard interaction.
+    for demonstration and test verification.
     """
     np.random.seed(42)
     users = [f"USER_{i:04d}" for i in range(1, 251)]
@@ -68,7 +70,6 @@ def load_demonstration_alerts() -> pd.DataFrame:
 
     for i, u in enumerate(users):
         r_idx = i % len(roles)
-        # 98% nominal activity, 2% injected insider scenarios
         is_attack = (i in [7, 23, 42, 88, 115])
 
         if is_attack:
@@ -120,12 +121,75 @@ def load_demonstration_alerts() -> pd.DataFrame:
     return df
 
 
+@st.cache_data
+def load_alerts() -> Tuple[pd.DataFrame, bool]:
+    """
+    Loads empirical benchmark anomaly scores from results/empirical_anomaly_scores.parquet
+    if present; otherwise falls back to demonstration alert generator.
+    """
+    scores_path = Path("results/empirical_anomaly_scores.parquet")
+    raw_path = Path("data/processed/user_days_r4.2.parquet")
+
+    if scores_path.exists():
+        df_scores = pd.read_parquet(scores_path)
+        # Merge volumetric counts if processed parquet exists
+        if raw_path.exists():
+            df_raw = pd.read_parquet(raw_path)
+            # Select key count columns
+            cnt_cols = ["user_id", "date", "logon_count", "after_hours_activity_count", "usb_connect_count", "file_access_count", "email_external_count"]
+            df_merged = pd.merge(df_scores, df_raw[cnt_cols], on=["user_id", "date"], how="left")
+        else:
+            df_merged = df_scores.copy()
+            for col in ["logon_count", "after_hours_activity_count", "usb_connect_count", "file_access_count", "email_external_count"]:
+                df_merged[col] = 0
+
+        rows = []
+        for _, row in df_merged.iterrows():
+            risk = float(row.get("score_proposed", 0.0))
+            c_t = float(row.get("score_time", 0.0))
+            c_c = float(row.get("score_count", 0.0))
+            c_p = float(row.get("score_pattern", 0.0))
+            pri_driver = "TIME" if c_t >= max(c_c, c_p) else ("COUNT" if c_c >= c_p else "PATTERN")
+
+            rows.append({
+                "User ID": str(row["user_id"]),
+                "Date": str(row["date"]),
+                "Role": str(row.get("role", "General Employee")),
+                "Department": str(row.get("department", "Operations")),
+                "Unified Risk": round(risk, 4),
+                "Severity": ExplainabilityAttributor.classify_severity(risk),
+                "Primary Driver": pri_driver,
+                "c_time": round(min(1.0, c_t), 4),
+                "c_count": round(min(1.0, c_c), 4),
+                "c_pattern": round(min(1.0, c_p), 4),
+                "logon_count": int(row.get("logon_count", 0)),
+                "after_hours_activity_count": int(row.get("after_hours_activity_count", 0)),
+                "usb_connect_count": int(row.get("usb_connect_count", 0)),
+                "file_access_count": int(row.get("file_access_count", 0)),
+                "email_external_count": int(row.get("email_external_count", 0)),
+                "is_ground_truth": bool(row.get("is_insider", 0) == 1),
+            })
+
+        df = pd.DataFrame(rows)
+        df.sort_values(by="Unified Risk", ascending=False, inplace=True)
+        df.reset_index(drop=True, inplace=True)
+        df["Rank"] = range(1, len(df) + 1)
+        return df, True
+
+    # Fallback demonstration mode
+    return load_demonstration_alerts(), False
+
+
 def main():
     st.title("🛡️ User & Entity Behaviour Analytics (UEBA)")
     st.caption("SRM Institute of Science and Technology — Multi-Modal Explainable Threat Detection Platform")
 
     # Load data
-    df_all = load_demonstration_alerts()
+    df_all, is_empirical = load_alerts()
+    if is_empirical:
+        st.sidebar.success(f"✅ Empirical Benchmark Data: {len(df_all):,} records")
+    else:
+        st.sidebar.info("ℹ️ Demonstration Mode Active")
 
     # Sidebar: Investigation Controls
     st.sidebar.header("🔍 SOC Analyst Controls")

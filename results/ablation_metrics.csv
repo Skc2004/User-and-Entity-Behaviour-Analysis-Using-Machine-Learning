@@ -1,0 +1,9 @@
+Configuration,pr_auc,roc_auc,dr_at_0.5_pct,dr_at_1.0_pct,dr_at_2.0_pct,precision_at_10,precision_at_25,wilcoxon_stat,p_value,statistically_significant
+Ablation: Count-Engine Only (MAD + iForest),0.1191,0.9974,0.8387,1.0,1.0,0.1,0.2,0.0,1.0,False
+Ablation: Time-Engine Only (Von Mises),0.3807,0.7721,0.4839,0.5806,0.5806,0.9,0.48,325.0,0.065644,False
+Pairwise: Time + Count (No Pattern),0.2332,0.9643,0.5484,0.5806,0.5806,0.6,0.32,0.0,1.0,False
+Ablation: No EVT (Simple Average),0.4424,0.8992,0.5484,0.5484,0.5806,0.9,0.52,91.0,0.99896,False
+Pairwise: Time + Pattern (No Count),0.44,0.7223,0.5484,0.5484,0.5806,0.9,0.52,325.0,0.065644,False
+Full Proposed Tri-Modal (EVT + Copula),0.4232,0.9084,0.5484,0.5484,0.5806,0.9,0.52,0.0,1.0,False
+Pairwise: Count + Pattern (No Time),0.396,0.9025,0.5484,0.5484,0.5484,0.9,0.36,0.0,1.0,False
+Ablation: Pattern-Engine Only (Transformer),0.0035,0.6983,0.0,0.0,0.2903,0.0,0.0,326.0,0.063177,False

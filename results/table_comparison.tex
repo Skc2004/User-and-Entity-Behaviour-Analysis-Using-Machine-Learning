@@ -1,0 +1,17 @@
+\begin{table*}[t]
+\centering
+\caption{Empirical Comparison on CERT Benchmark (Strict Chronological Split $T_{\text{split}} = \text{2010-12-01}$)}
+\begin{tabular}{lccccccc}
+\hline
+\hline
+Model & Pr Auc & Roc Auc & Dr At 0.5 Pct & Dr At 1.0 Pct & Dr At 2.0 Pct & Precision At 10 & Precision At 25 \\
+\hline
+Deep Autoencoder (MSE Bottleneck) & 0.0818 & 0.9972 & 0.8710 & 1.0000 & 1.0000 & 0.1000 & 0.0400 \\
+Isolation Forest (ICDM '08) & 0.1434 & 0.9932 & 0.5161 & 0.5806 & 1.0000 & 0.2000 & 0.2800 \\
+Proposed Tri-Modal UEBA (Ours) & 0.4232 & 0.9084 & 0.5484 & 0.5484 & 0.5806 & 0.9000 & 0.5200 \\
+SIEM Rule Engine (Heuristics) & 0.0303 & 0.9226 & 0.3226 & 0.3548 & 0.4194 & 0.2000 & 0.1600 \\
+DeepLog LSTM (CCS '17) & 0.0026 & 0.6679 & 0.0000 & 0.0000 & 0.2581 & 0.0000 & 0.0000 \\
+\hline
+\hline
+\end{tabular}
+\end{table*}

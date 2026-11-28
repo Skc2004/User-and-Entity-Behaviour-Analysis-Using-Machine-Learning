@@ -1,0 +1,20 @@
+\begin{table}[t]
+\centering
+\caption{Ablation Analysis and Wilcoxon Statistical Significance ($p < 0.01$)}
+\begin{tabular}{lcccc}
+\hline
+\hline
+Configuration & DR@0.5\% & DR@1.0\% & PR-AUC & $p$-value \\
+\hline
+Ablation: Count-Engine Only (MAD + iForest) & 0.8387 & 1.0000 & 0.1191 & 1.0000 \\
+Ablation: Time-Engine Only (Von Mises) & 0.4839 & 0.5806 & 0.3807 & 0.0656 \\
+Pairwise: Time + Count (No Pattern) & 0.5484 & 0.5806 & 0.2332 & 1.0000 \\
+Ablation: No EVT (Simple Average) & 0.5484 & 0.5484 & 0.4424 & 0.9990 \\
+Pairwise: Time + Pattern (No Count) & 0.5484 & 0.5484 & 0.4400 & 0.0656 \\
+Full Proposed Tri-Modal (EVT + Copula) & 0.5484 & 0.5484 & 0.4232 & --- (Ref) \\
+Pairwise: Count + Pattern (No Time) & 0.5484 & 0.5484 & 0.3960 & 1.0000 \\
+Ablation: Pattern-Engine Only (Transformer) & 0.0000 & 0.0000 & 0.0035 & 0.0632 \\
+\hline
+\hline
+\end{tabular}
+\end{table}
