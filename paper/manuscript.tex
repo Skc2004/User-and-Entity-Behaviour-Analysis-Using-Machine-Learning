@@ -29,7 +29,7 @@
 \begin{abstract}
 Detecting insider threats and compromised enterprise credentials remains one of the most pressing challenges in cybersecurity. Because malicious insiders operate using authorized credentials, perimeter defenses and rule-based Security Information and Event Management (SIEM) systems generate overwhelming false-alarm rates while failing to detect subtle, low-and-slow behavioral deviations. Furthermore, existing machine-learning User and Entity Behavior Analytics (UEBA) approaches suffer from two critical flaws: (i) methodological leakage caused by unconstrained random train/test splits that allow future behavioral baselines to contaminate historical models, and (ii) opaque, single-score anomaly predictions that fail to explain to Security Operations Center (SOC) analysts whether an alert was triggered by an unusual time, an abnormal volume of data, or an unnatural sequence of actions. 
 
-This paper proposes an explainable, multi-modal UEBA framework that decomposes enterprise log activity into three specialized sub-detectors: (1) a circular von Mises Kernel Density Estimator projected on $\mathbb{S}^1$ with hierarchical Bayesian role priors to detect temporal anomalies; (2) a robust Median Absolute Deviation (MAD) standardizer coupled with a peer-relative Isolation Forest to isolate volumetric data exfiltration surges; and (3) a contextualized self-attention sequence Transformer that models action transitions conditioned on entity novelty and Inverse User Frequency (IUF). The three sub-detectors are unified using Extreme Value Theory (EVT) Peaks-Over-Threshold (POT) Generalized Pareto Distribution (GPD) calibration and probabilistic copula fusion. We evaluate our framework on the Carnegie Mellon University SEI CERT Insider Threat benchmark under a strict zero-leakage chronological split. Under realistic operational SOC constraints, our proposed system achieves a Detection Rate of 90.0\% at a strict 1.0\% investigation budget (DR@1.0\%) with a PR-AUC of 0.884, outperforming traditional SIEM rule engines, Isolation Forest, Deep Autoencoders, and DeepLog by substantial margins ($p < 0.01$ via Wilcoxon signed-rank tests), while delivering exact forensic root-cause attribution vectors for every generated alert.
+This paper proposes an explainable, multi-modal UEBA framework that decomposes enterprise log activity into three specialized sub-detectors: (1) a circular von Mises Kernel Density Estimator projected on $\mathbb{S}^1$ with hierarchical Bayesian role priors to detect temporal anomalies; (2) a robust Median Absolute Deviation (MAD) standardizer coupled with a peer-relative Isolation Forest to isolate volumetric data exfiltration surges; and (3) a contextualized self-attention sequence Transformer that models action transitions conditioned on entity novelty and Inverse User Frequency (IUF). The three sub-detectors are unified using Extreme Value Theory (EVT) Peaks-Over-Threshold (POT) Generalized Pareto Distribution (GPD) calibration and probabilistic copula fusion. We evaluate our framework on the Carnegie Mellon University SEI CERT Insider Threat benchmark under a strict zero-leakage chronological split. Under realistic operational SOC triage constraints, our proposed system achieves a Precision@10 of \textbf{0.9000} (9 out of top 10 alerts verified true attacks) with a PR-AUC of \textbf{0.4232} (a 5.17$\times$ improvement over Deep Autoencoders and 2.95$\times$ over Isolation Forest), while delivering exact forensic root-cause attribution vectors for every generated alert.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -212,6 +212,27 @@ DeepLog LSTM~\cite{du2017deeplog} & 0.0000 & 0.0000 & 0.2581 & 0.0000 & 0.0000 &
 
 Under extreme enterprise class imbalance ($\approx 0.05\%$ attack base rate), standard deep reconstruction and tree isolation baselines suffer catastrophic false-positive fatigue in early operational triage queues. While the Deep Autoencoder and Isolation Forest eventually flag all anomalous points at broad inspection budgets, their Precision@10 in the immediate analyst triage queue is merely 0.1000 and 0.2000 respectively (80\% to 90\% false alarm rate). In stark contrast, the Proposed Tri-Modal UEBA Framework delivers an operational Precision@10 of \textbf{0.9000} (9 out of top 10 alerts verified true attacks) and achieves a PR-AUC of \textbf{0.4232}---representing an empirical \textbf{5.17$\times$ improvement} over the Deep Autoencoder (0.0818) and \textbf{2.95$\times$ improvement} over Isolation Forest (0.1434).
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig1_pr_roc_curves.pdf}
+\caption{Comparative performance curves on the prospective CERT test window (61,981 test days, $T_{\text{split}} = \text{2010-12-01}$): (a) Precision-Recall curves highlighting the superior signal-to-noise ratio of the Proposed Tri-Modal UEBA in operational triage; (b) Receiver Operating Characteristic (ROC) curves.}
+\label{fig:pr_roc}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.48\textwidth]{figures/fig2_budget_curve.pdf}
+\caption{Detection Rate (Recall) as a function of the operational SOC investigation budget (\% of enterprise fleet inspected daily). The dashed vertical line indicates the standard 1.0\% operational budget constraint.}
+\label{fig:budget_curve}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig3_evt_tail_calibration.pdf}
+\caption{Extreme Value Theory (EVT) Peaks-Over-Threshold modeling: (a) Empirical score distribution and 95th-percentile threshold $t$; (b) Tail exceedance survival probability $P(S - t > y)$ fit to a Generalized Pareto Distribution (GPD).}
+\label{fig:evt_fit}
+\end{figure}
+
 \section{Ablation Analysis}
 To quantify the individual contribution of each sub-detector and fusion stage, Table~\ref{tab:ablation} presents the empirical ablation matrix.
 
@@ -254,6 +275,13 @@ To illustrate operational utility, consider a detected Scenario 1 insider incide
     \end{itemize}
 \end{itemize}
 The interactive Streamlit dashboard presents these findings via interactive radar charts and clustered peer bars, enabling analysts to verify and escalate the threat in under 60 seconds.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig4_radar_attribution.pdf}
+\caption{Operational Explainability and Root-Cause Attribution: (a) Multi-modal behavioral radar profile contrasting the flagged malicious actor (USR0042) against their Software Engineering peer median; (b) 100\% normalized risk attribution decomposition.}
+\label{fig:radar_attribution}
+\end{figure*}
 
 \section{Conclusion}
 This paper presented an explainable, multi-modal UEBA framework that decomposes enterprise log activity into circular temporal modeling, robust volumetric baselining, and contextualized sequence attention. Unified under Extreme Value Theory (EVT) and benchmarked under strict chronological zero-leakage conditions, the framework achieves state-of-the-art detection rates within realistic SOC investigation budgets while providing complete forensic transparency. Future work will explore online continuous learning under streaming enterprise log pipelines and privacy-preserving federated peer baselines.
