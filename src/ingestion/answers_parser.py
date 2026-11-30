@@ -108,6 +108,7 @@ class CERTAnswersParser:
             header_lower = [h.strip().lower() for h in header]
             
             # Identify column indices
+            dataset_idx = self._find_col(header_lower, ["dataset", "version", "release"])
             scenario_idx = self._find_col(header_lower, ["scenario", "scenario_id", "threat"])
             user_idx = self._find_col(header_lower, ["user", "user_id", "insider", "actor"])
             start_idx = self._find_col(header_lower, ["start", "start_time", "start_date"])
@@ -126,6 +127,10 @@ class CERTAnswersParser:
                 if not row or len(row) <= max(filter(lambda x: x is not None, [user_idx, start_idx, end_idx])):
                     continue
                 try:
+                    if dataset_idx is not None and dataset_idx < len(row):
+                        ds_val = row[dataset_idx].strip()
+                        if ds_val and ds_val not in ("4.2", "r4.2"):
+                            continue
                     user_id = row[user_idx].strip()
                     if not user_id:
                         continue
@@ -195,6 +200,11 @@ class CERTAnswersParser:
         elif isinstance(date_or_dt, datetime):
             for inc in self._user_incident_map[user_id]:
                 if inc.contains_timestamp(date_or_dt):
+                    return True, inc.scenario_id
+        elif hasattr(date_or_dt, "year"):  # date object
+            target_date = date_or_dt
+            for inc in self._user_incident_map[user_id]:
+                if inc.start_time.date() <= target_date <= inc.end_time.date():
                     return True, inc.scenario_id
 
         return False, None

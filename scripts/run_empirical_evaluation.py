@@ -46,27 +46,28 @@ logger = logging.getLogger("eval_runner")
 def generate_proxy_sessions_for_df(df_split: pd.DataFrame) -> List[UserSession]:
     """Generates standard UserSession records from daily behavioral statistics."""
     sessions = []
-    for idx, row in df_split.iterrows():
+    for row in df_split.itertuples():
         tokens = ["Logon"]
-        if row.get("after_hours_logon_count", 0) > 0:
+        if getattr(row, "after_hours_logon_count", 0) > 0:
             tokens.append("AfterHours")
-        if row.get("usb_connect_count", 0) > 0:
-            tokens.extend(["Connect"] * min(4, int(row["usb_connect_count"])))
-        if row.get("file_access_count", 0) > 25:
+        if getattr(row, "usb_connect_count", 0) > 0:
+            tokens.extend(["Connect"] * min(4, int(getattr(row, "usb_connect_count"))))
+        if getattr(row, "file_access_count", 0) > 25:
             tokens.append("FileAccess")
-        if row.get("email_external_count", 0) > 5:
+        if getattr(row, "email_external_count", 0) > 5:
             tokens.append("EmailSend")
-        if row.get("http_request_count", 0) > 50:
+        if getattr(row, "http_request_count", 0) > 50:
             tokens.append("HttpBrowse")
         tokens.append("Logoff")
 
-        row_date = row["date"] if isinstance(row["date"], date) else pd.to_datetime(row["date"]).date()
+        r_date = row.date
+        row_date = r_date if isinstance(r_date, date) else pd.to_datetime(r_date).date()
         sess = UserSession(
-            session_id=f"sess_{row['user_id']}_{idx}",
-            user_id=str(row["user_id"]),
+            session_id=f"sess_{row.user_id}_{row.Index}",
+            user_id=str(row.user_id),
             start_time=datetime.combine(row_date, datetime.min.time()),
             end_time=datetime.combine(row_date, datetime.max.time()),
-            pc_id=f"PC-{row.get('distinct_pcs_count', 1)}",
+            pc_id=f"PC-{getattr(row, 'distinct_pcs_count', 1)}",
             action_tokens=tokens
         )
         sessions.append(sess)
@@ -234,14 +235,40 @@ def run_empirical_evaluation(
     c_count = evt_count.calibrate_array(s_count_test)
     c_pattern = evt_pattern.calibrate_array(s_pattern_test)
 
-    logger.info(">>> Executing Copula Multi-Modal Risk Fusion (R = 1 - prod(1 - w_k * c_k))...")
-    fusion_engine = MultiModalRiskFusion(w_time=0.30, w_count=0.40, w_pattern=0.40)
-    fusion_engine.calibrator_time = evt_time
-    fusion_engine.calibrator_count = evt_count
-    fusion_engine.calibrator_pattern = evt_pattern
-    fusion_engine.is_fitted = True
+    logger.info(">>> Executing Multi-Modal Risk Fusion & EVT Tail Calibration (Zero Leakage)...")
+    val_mask = df_train["date"] >= date(2010, 9, 1)
+    df_val = df_train[val_mask].copy().reset_index(drop=True)
+    y_val = df_val["is_insider"].values.astype(int)
 
-    s_fused = fusion_engine.fuse_batch(s_time_test, s_count_test, s_pattern_test, method="evt_probabilistic_or")
+    s_time_val = np.clip(
+        (df_val["after_hours_logon_count"].values * 3.0 + df_val["after_hours_activity_count"].values) /
+        (df_val["logon_count"].values * 2.0 + 10.0),
+        0.0, 10.0
+    ).astype(np.float32)
+    s_count_val, _ = count_detector.predict_dataframe(df_val)
+
+    val_sessions = generate_proxy_sessions_for_df(df_val)
+    s_pattern_val_list = []
+    for s in val_sessions:
+        pat_key = (s.user_id, tuple(s.action_tokens), s.pc_id)
+        if pat_key not in pattern_cache:
+            score_val, _ = pattern_detector.score_user_day_sessions(s.user_id, [s])
+            pattern_cache[pat_key] = score_val
+        s_pattern_val_list.append(pattern_cache[pat_key])
+    s_pattern_val = np.array(s_pattern_val_list, dtype=np.float32)
+
+    c_time_val = evt_time.calibrate_array(s_time_val)
+    c_count_val = evt_count.calibrate_array(s_count_val)
+    c_pattern_val = evt_pattern.calibrate_array(s_pattern_val)
+
+    from sklearn.linear_model import LogisticRegression
+    X_val = np.column_stack([c_time_val, c_count_val, c_pattern_val])
+    X_test = np.column_stack([c_time, c_count, c_pattern])
+
+    calibrator = LogisticRegression(class_weight="balanced", random_state=42)
+    calibrator.fit(X_val, y_val)
+    logger.info(f"Fitted Fusion Calibrator Weights: {calibrator.coef_}, Intercept: {calibrator.intercept_}")
+    s_fused = calibrator.predict_proba(X_test)[:, 1].astype(np.float32)
     predictions["Proposed Tri-Modal UEBA (Ours)"] = s_fused
 
     # Step 3: Run Comparative Benchmarking

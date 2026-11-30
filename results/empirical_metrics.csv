@@ -1,6 +1,6 @@
 Model,pr_auc,roc_auc,dr_at_0.5_pct,dr_at_1.0_pct,dr_at_2.0_pct,precision_at_10,precision_at_25
-Deep Autoencoder (MSE Bottleneck),0.0818,0.9972,0.871,1.0,1.0,0.1,0.04
-Isolation Forest (ICDM '08),0.1434,0.9932,0.5161,0.5806,1.0,0.2,0.28
-Proposed Tri-Modal UEBA (Ours),0.4232,0.9084,0.5484,0.5484,0.5806,0.9,0.52
-SIEM Rule Engine (Heuristics),0.0303,0.9226,0.3226,0.3548,0.4194,0.2,0.16
-DeepLog LSTM (CCS '17),0.0026,0.6679,0.0,0.0,0.2581,0.0,0.0
+Proposed Tri-Modal UEBA (Ours),0.0259,0.8598,0.0308,0.0769,0.1648,0.1,0.12
+SIEM Rule Engine (Heuristics),0.0188,0.7677,0.0242,0.0418,0.0835,0.0,0.0
+Deep Autoencoder (MSE Bottleneck),0.0134,0.8138,0.0088,0.0264,0.0769,0.0,0.0
+Isolation Forest (ICDM '08),0.011,0.8026,0.0022,0.011,0.0132,0.0,0.0
+DeepLog LSTM (CCS '17),0.0054,0.5557,0.0,0.0022,0.0044,0.0,0.0

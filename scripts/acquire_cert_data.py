@@ -42,17 +42,21 @@ EXPECTED_FILES = [
 
 
 def check_existing_dataset(raw_dir: Path) -> Dict[str, Optional[int]]:
-    """Inspect data/raw/cert_r4.2/ for existing extracted files and return sizes."""
+    """Inspect data/raw/cert_r4.2/ (or subfolder r4.2/) for existing extracted files and return sizes."""
+    target_dir = raw_dir / "r4.2" if (raw_dir / "r4.2" / "logon.csv").exists() or (raw_dir / "r4.2" / "file.csv").exists() else raw_dir
+
     status = {}
     for filename in EXPECTED_FILES:
-        target = raw_dir / filename
+        target = target_dir / filename
+        if not target.exists():
+            target = raw_dir / filename
         if target.exists() and target.is_file():
             status[filename] = target.stat().st_size
         else:
             status[filename] = None
 
     # Check LDAP directory
-    ldap_dir = raw_dir / "LDAP"
+    ldap_dir = target_dir / "LDAP" if (target_dir / "LDAP").exists() else raw_dir / "LDAP"
     if ldap_dir.exists() and ldap_dir.is_dir():
         ldap_count = len(list(ldap_dir.glob("*.csv")))
         status["LDAP"] = ldap_count
@@ -60,12 +64,15 @@ def check_existing_dataset(raw_dir: Path) -> Dict[str, Optional[int]]:
         status["LDAP"] = None
 
     # Check answers/insiders
-    answers_csv = raw_dir / "answers" / "insiders.csv"
-    insiders_csv = raw_dir / "insiders.csv"
-    if answers_csv.exists():
-        status["answers"] = answers_csv.stat().st_size
-    elif insiders_csv.exists():
-        status["answers"] = insiders_csv.stat().st_size
+    for cand in [
+        target_dir / "answers" / "insiders.csv",
+        raw_dir / "answers" / "insiders.csv",
+        raw_dir / "answers" / "answers" / "insiders.csv",
+        raw_dir / "insiders.csv"
+    ]:
+        if cand.exists():
+            status["answers"] = cand.stat().st_size
+            break
     else:
         status["answers"] = None
 

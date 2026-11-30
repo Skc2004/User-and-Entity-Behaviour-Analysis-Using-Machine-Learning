@@ -179,7 +179,7 @@ class CountAnomalyDetector:
 
     def _compute_excess_matrix(self, df: pd.DataFrame) -> np.ndarray:
         """Vectorized extraction of relative excess matrix across a DataFrame."""
-        matrix = [self._compute_excess_vector(row) for _, row in df.iterrows()]
+        matrix = [self._compute_excess_vector(row._asdict()) for row in df.itertuples()]
         return np.array(matrix, dtype=np.float32)
 
     def score_user_day(self, row: pd.Series) -> Tuple[float, Dict[str, float]]:
@@ -226,12 +226,21 @@ class CountAnomalyDetector:
 
     def predict_dataframe(self, df: pd.DataFrame) -> Tuple[np.ndarray, List[Dict[str, float]]]:
         """
-        Evaluates an entire DataFrame of user-days.
+        High-throughput batch evaluation of an entire DataFrame of user-days.
         """
-        scores = []
-        attributions = []
-        for _, row in df.iterrows():
-            s, attr = self.score_user_day(row)
-            scores.append(s)
-            attributions.append(attr)
-        return np.array(scores, dtype=np.float32), attributions
+        if not self.is_fitted:
+            raise RuntimeError("CountAnomalyDetector must be fitted on historical data before calling score.")
+
+        excess_list = [self._compute_excess_vector(row._asdict()) for row in df.itertuples()]
+        excess_matrix = np.array(excess_list, dtype=np.float32)
+
+        raw_iso = -self.iso_forest.decision_function(excess_matrix)
+        denom = max(1e-6, self._max_iso_score - self._min_iso_score)
+        norm_iso = np.clip((raw_iso - self._min_iso_score) / denom, 0.0, 1.0)
+
+        max_spike = np.max(excess_matrix, axis=1)
+        norm_spike = 2.0 * (1.0 / (1.0 + np.exp(-max_spike / 3.0)) - 0.5)
+        norm_spike = np.clip(norm_spike, 0.0, 1.0)
+
+        final_scores = np.clip(self.beta * norm_iso + (1.0 - self.beta) * norm_spike, 0.0, 1.0).astype(np.float32)
+        return final_scores, []

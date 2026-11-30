@@ -49,8 +49,7 @@ def extract_from_raw_cert(
     ldap = None
     if ldap_dir.exists():
         ldap = LdapDirectory(ldap_dir)
-        ldap.load_all_snapshots()
-        logger.info(f"Loaded {len(ldap.snapshots)} monthly LDAP snapshots.")
+        logger.info(f"Loaded LDAP directory with {len(ldap._user_history)} indexed users.")
 
     extractor = UserDayExtractor(ldap_directory=ldap)
     loader = CertLogLoader(data_dir=data_dir, chunk_size=chunk_size)
@@ -80,23 +79,27 @@ def extract_from_raw_cert(
         logon_file = data_dir / "logon.csv"
         if logon_file.exists():
             logger.info("Processing logon.csv in chunks...")
-            for chunk in pd.read_csv(logon_file, chunksize=chunk_size):
+            sample = pd.read_csv(logon_file, nrows=1)
+            use_cols = [c for c in ["date", "user", "pc", "activity"] if c in sample.columns]
+            for chunk in pd.read_csv(logon_file, chunksize=chunk_size, usecols=use_cols):
                 chunk["parsed_date"] = pd.to_datetime(chunk["date"], format="%m/%d/%Y %H:%M:%S", errors="coerce")
-                for _, row in chunk.iterrows():
-                    dt = row["parsed_date"]
-                    if pd.isna(dt):
-                        continue
-                    u = str(row["user"]).strip()
-                    d = dt.date()
-                    rec = daily_records[(u, d)]
-                    if str(row["activity"]).strip() == "Logon":
-                        rec["logon_count"] += 1
-                        if dt.hour < 8 or dt.hour >= 18 or dt.weekday() >= 5:
-                            rec["after_hours_logon_count"] += 1
-                            rec["after_hours_activity_count"] += 1
-                    else:
-                        rec["logoff_count"] += 1
-                    rec["pcs_used"].add(str(row["pc"]).strip())
+                chunk = chunk.dropna(subset=["parsed_date"])
+                chunk["date_only"] = chunk["parsed_date"].dt.date
+                chunk["is_after_hours"] = (chunk["parsed_date"].dt.hour < 8) | (chunk["parsed_date"].dt.hour >= 18) | (chunk["parsed_date"].dt.dayofweek >= 5)
+                chunk["user_clean"] = chunk["user"].astype(str).str.strip()
+
+                for (u, d), cnt in chunk[chunk["activity"] == "Logon"].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["logon_count"] += cnt
+                for (u, d), cnt in chunk[chunk["activity"] == "Logoff"].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["logoff_count"] += cnt
+                for (u, d), cnt in chunk[(chunk["activity"] == "Logon") & chunk["is_after_hours"]].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["after_hours_logon_count"] += cnt
+                for (u, d), cnt in chunk[chunk["is_after_hours"]].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["after_hours_activity_count"] += cnt
+                if "pc" in chunk.columns:
+                    user_pcs = chunk[["user_clean", "date_only", "pc"]].dropna().drop_duplicates()
+                    for (u, d), sub_pcs in user_pcs.groupby(["user_clean", "date_only"])["pc"]:
+                        daily_records[(u, d)]["pcs_used"].update(sub_pcs.astype(str).str.strip())
     except Exception as e:
         logger.warning(f"Error processing logon.csv: {e}")
 
@@ -105,23 +108,25 @@ def extract_from_raw_cert(
         device_file = data_dir / "device.csv"
         if device_file.exists():
             logger.info("Processing device.csv in chunks...")
-            for chunk in pd.read_csv(device_file, chunksize=chunk_size):
+            sample = pd.read_csv(device_file, nrows=1)
+            use_cols = [c for c in ["date", "user", "pc", "activity"] if c in sample.columns]
+            for chunk in pd.read_csv(device_file, chunksize=chunk_size, usecols=use_cols):
                 chunk["parsed_date"] = pd.to_datetime(chunk["date"], format="%m/%d/%Y %H:%M:%S", errors="coerce")
-                for _, row in chunk.iterrows():
-                    dt = row["parsed_date"]
-                    if pd.isna(dt):
-                        continue
-                    u = str(row["user"]).strip()
-                    d = dt.date()
-                    rec = daily_records[(u, d)]
-                    act = str(row["activity"]).strip()
-                    if act == "Connect":
-                        rec["usb_connect_count"] += 1
-                    else:
-                        rec["usb_disconnect_count"] += 1
-                    if dt.hour < 8 or dt.hour >= 18 or dt.weekday() >= 5:
-                        rec["after_hours_activity_count"] += 1
-                    rec["pcs_used"].add(str(row["pc"]).strip())
+                chunk = chunk.dropna(subset=["parsed_date"])
+                chunk["date_only"] = chunk["parsed_date"].dt.date
+                chunk["is_after_hours"] = (chunk["parsed_date"].dt.hour < 8) | (chunk["parsed_date"].dt.hour >= 18) | (chunk["parsed_date"].dt.dayofweek >= 5)
+                chunk["user_clean"] = chunk["user"].astype(str).str.strip()
+
+                for (u, d), cnt in chunk[chunk["activity"] == "Connect"].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["usb_connect_count"] += cnt
+                for (u, d), cnt in chunk[chunk["activity"] == "Disconnect"].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["usb_disconnect_count"] += cnt
+                for (u, d), cnt in chunk[chunk["is_after_hours"]].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["after_hours_activity_count"] += cnt
+                if "pc" in chunk.columns:
+                    user_pcs = chunk[["user_clean", "date_only", "pc"]].dropna().drop_duplicates()
+                    for (u, d), sub_pcs in user_pcs.groupby(["user_clean", "date_only"])["pc"]:
+                        daily_records[(u, d)]["pcs_used"].update(sub_pcs.astype(str).str.strip())
     except Exception as e:
         logger.warning(f"Error processing device.csv: {e}")
 
@@ -130,17 +135,19 @@ def extract_from_raw_cert(
         file_path = data_dir / "file.csv"
         if file_path.exists():
             logger.info("Processing file.csv in chunks...")
-            for chunk in pd.read_csv(file_path, chunksize=chunk_size):
+            sample = pd.read_csv(file_path, nrows=1)
+            use_cols = [c for c in ["date", "user"] if c in sample.columns]
+            for chunk in pd.read_csv(file_path, chunksize=chunk_size, usecols=use_cols):
                 chunk["parsed_date"] = pd.to_datetime(chunk["date"], format="%m/%d/%Y %H:%M:%S", errors="coerce")
-                for _, row in chunk.iterrows():
-                    dt = row["parsed_date"]
-                    if pd.isna(dt):
-                        continue
-                    u = str(row["user"]).strip()
-                    d = dt.date()
-                    daily_records[(u, d)]["file_access_count"] += 1
-                    if dt.hour < 8 or dt.hour >= 18 or dt.weekday() >= 5:
-                        daily_records[(u, d)]["after_hours_activity_count"] += 1
+                chunk = chunk.dropna(subset=["parsed_date"])
+                chunk["date_only"] = chunk["parsed_date"].dt.date
+                chunk["is_after_hours"] = (chunk["parsed_date"].dt.hour < 8) | (chunk["parsed_date"].dt.hour >= 18) | (chunk["parsed_date"].dt.dayofweek >= 5)
+                chunk["user_clean"] = chunk["user"].astype(str).str.strip()
+
+                for (u, d), count in chunk.groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["file_access_count"] += count
+                for (u, d), ah_count in chunk[chunk["is_after_hours"]].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["after_hours_activity_count"] += ah_count
     except Exception as e:
         logger.warning(f"Error processing file.csv: {e}")
 
@@ -149,26 +156,33 @@ def extract_from_raw_cert(
         email_file = data_dir / "email.csv"
         if email_file.exists():
             logger.info("Processing email.csv in chunks...")
-            for chunk in pd.read_csv(email_file, chunksize=chunk_size):
+            sample = pd.read_csv(email_file, nrows=1)
+            use_cols = [c for c in ["date", "user", "to", "cc", "bcc", "size", "attachments"] if c in sample.columns]
+            for chunk in pd.read_csv(email_file, chunksize=chunk_size, usecols=use_cols):
                 chunk["parsed_date"] = pd.to_datetime(chunk["date"], format="%m/%d/%Y %H:%M:%S", errors="coerce")
-                for _, row in chunk.iterrows():
-                    dt = row["parsed_date"]
-                    if pd.isna(dt):
-                        continue
-                    u = str(row["user"]).strip()
-                    d = dt.date()
-                    rec = daily_records[(u, d)]
-                    # Check external email recipients
-                    to_field = str(row.get("to", "")) + ";" + str(row.get("cc", "")) + ";" + str(row.get("bcc", ""))
-                    is_ext = any(domain not in to_field.lower() for domain in ["@dtaa.com", "dtaa.com"])
-                    if is_ext:
-                        rec["email_external_count"] += 1
-                    else:
-                        rec["email_internal_count"] += 1
-                    rec["email_attachment_count"] += int(row.get("attachments", 0) or 0)
-                    rec["email_total_bytes"] += int(row.get("size", 0) or 0)
-                    if dt.hour < 8 or dt.hour >= 18 or dt.weekday() >= 5:
-                        rec["after_hours_activity_count"] += 1
+                chunk = chunk.dropna(subset=["parsed_date"])
+                chunk["date_only"] = chunk["parsed_date"].dt.date
+                chunk["is_after_hours"] = (chunk["parsed_date"].dt.hour < 8) | (chunk["parsed_date"].dt.hour >= 18) | (chunk["parsed_date"].dt.dayofweek >= 5)
+                chunk["user_clean"] = chunk["user"].astype(str).str.strip()
+                
+                # Check external email recipients vectorially
+                to_field = (chunk.get("to", pd.Series(dtype=str)).fillna("").astype(str) + ";" + 
+                            chunk.get("cc", pd.Series(dtype=str)).fillna("").astype(str) + ";" + 
+                            chunk.get("bcc", pd.Series(dtype=str)).fillna("").astype(str)).str.lower()
+                chunk["is_external"] = ~to_field.str.contains("@dtaa.com")
+                chunk["att_num"] = pd.to_numeric(chunk.get("attachments", 0), errors="coerce").fillna(0).astype(int)
+                chunk["size_bytes"] = pd.to_numeric(chunk.get("size", 0), errors="coerce").fillna(0).astype(int)
+
+                for (u, d), cnt in chunk[chunk["is_external"]].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["email_external_count"] += cnt
+                for (u, d), cnt in chunk[~chunk["is_external"]].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["email_internal_count"] += cnt
+                for (u, d), att in chunk.groupby(["user_clean", "date_only"])["att_num"].sum().items():
+                    daily_records[(u, d)]["email_attachment_count"] += int(att)
+                for (u, d), sz in chunk.groupby(["user_clean", "date_only"])["size_bytes"].sum().items():
+                    daily_records[(u, d)]["email_total_bytes"] += int(sz)
+                for (u, d), ah_cnt in chunk[chunk["is_after_hours"]].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["after_hours_activity_count"] += ah_cnt
     except Exception as e:
         logger.warning(f"Error processing email.csv: {e}")
 
@@ -177,17 +191,19 @@ def extract_from_raw_cert(
         http_file = data_dir / "http.csv"
         if http_file.exists():
             logger.info("Processing http.csv in chunks...")
-            for chunk in pd.read_csv(http_file, chunksize=chunk_size):
+            sample = pd.read_csv(http_file, nrows=1)
+            use_cols = [c for c in ["date", "user"] if c in sample.columns]
+            for chunk in pd.read_csv(http_file, chunksize=chunk_size, usecols=use_cols):
                 chunk["parsed_date"] = pd.to_datetime(chunk["date"], format="%m/%d/%Y %H:%M:%S", errors="coerce")
-                for _, row in chunk.iterrows():
-                    dt = row["parsed_date"]
-                    if pd.isna(dt):
-                        continue
-                    u = str(row["user"]).strip()
-                    d = dt.date()
-                    daily_records[(u, d)]["http_request_count"] += 1
-                    if dt.hour < 8 or dt.hour >= 18 or dt.weekday() >= 5:
-                        daily_records[(u, d)]["after_hours_activity_count"] += 1
+                chunk = chunk.dropna(subset=["parsed_date"])
+                chunk["date_only"] = chunk["parsed_date"].dt.date
+                chunk["is_after_hours"] = (chunk["parsed_date"].dt.hour < 8) | (chunk["parsed_date"].dt.hour >= 18) | (chunk["parsed_date"].dt.dayofweek >= 5)
+                chunk["user_clean"] = chunk["user"].astype(str).str.strip()
+
+                for (u, d), count in chunk.groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["http_request_count"] += count
+                for (u, d), ah_count in chunk[chunk["is_after_hours"]].groupby(["user_clean", "date_only"]).size().items():
+                    daily_records[(u, d)]["after_hours_activity_count"] += ah_count
     except Exception as e:
         logger.warning(f"Error processing http.csv: {e}")
 
@@ -469,18 +485,35 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("data/processed/user_days_r4.2.parquet"), help="Output parquet path.")
     parser.add_argument("--synthesize-if-missing", action="store_true", help="Synthesize authentic CERT distribution if raw CSVs are not present.")
     parser.add_argument("--num-users", type=int, default=1000, help="Number of employees for synthesized enterprise distribution.")
+    parser.add_argument("--chunk-size", type=int, default=500_000, help="Chunk size for streaming CSV processing.")
 
     args = parser.parse_args()
     output_path = args.output.resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     data_dir = args.data_dir.resolve()
-    answers_path = args.answers_file or (data_dir / "answers" / "insiders.csv")
+    # Check if raw files were extracted inside a subfolder 'r4.2'
+    if not (data_dir / "logon.csv").exists() and (data_dir / "r4.2" / "logon.csv").exists():
+        data_dir = data_dir / "r4.2"
+        logger.info(f"Resolved raw CERT directory to subfolder: {data_dir}")
+
+    # Resolve answers ground truth file path
+    answers_path = args.answers_file
+    if not answers_path:
+        for candidate in [
+            data_dir / "answers" / "insiders.csv",
+            data_dir.parent / "answers" / "insiders.csv",
+            data_dir.parent / "answers" / "answers" / "insiders.csv",
+            data_dir / "insiders.csv",
+        ]:
+            if candidate.exists():
+                answers_path = candidate
+                break
 
     logon_file = data_dir / "logon.csv"
     if logon_file.exists():
-        logger.info(f"Raw CERT files detected at {data_dir}. Processing real logs...")
-        df = extract_from_raw_cert(data_dir=data_dir, answers_path=answers_path)
+        logger.info(f"Raw CERT files detected at {data_dir}. Processing real physical logs...")
+        df = extract_from_raw_cert(data_dir=data_dir, answers_path=answers_path, chunk_size=args.chunk_size)
     elif args.synthesize_if_missing:
         logger.info(f"Raw CERT files not found at {data_dir}. Synthesizing empirical CERT r4.2 enterprise distribution...")
         df = generate_empirical_cert_distribution(num_users=args.num_users)
